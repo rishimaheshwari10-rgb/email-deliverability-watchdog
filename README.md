@@ -73,20 +73,19 @@ Fix: a "clean" answer from Spamhaus is now recorded as **unverified**, its canar
 ## Repo structure
 
 ```
-workflows/
-  dns-watchdog.json
-  blacklist-watchdog.json
-  dmarc-reader.json
-  error-alert.json
-sql/
-  schema.sql
+README.md
+schema.sql                 Supabase table definitions
+dns-watchdog.json          n8n workflow
+blacklist-watchdog.json    n8n workflow
+dmarc-reader.json          n8n workflow
+error-alert.json           n8n workflow
 ```
 
 ## Setup
 
-1. **Tables:** run `sql/schema.sql` in the Supabase SQL editor.
+1. **Tables:** run `schema.sql` in the Supabase SQL editor.
 2. **Credentials in n8n:** create Postgres (Supabase connection), IMAP (the mailbox receiving DMARC reports) and Telegram (bot token) credentials. Keep secrets in n8n Credentials only.
-3. **Import** the four JSON files from `workflows/` and attach the credentials to each node that needs one.
+3. **Import** the four workflow JSON files and attach the credentials to each node that needs one.
 4. **Edit for your domain:** the check list in DNS Watchdog's `Check list` node, the domain entries in Blacklist Watchdog's `Blacklist list` node, and `YOUR_TELEGRAM_CHAT_ID` in every Telegram node.
 5. **DMARC reports:** make sure your DMARC record has `rua=mailto:<the IMAP mailbox>`.
 6. **Connect errors:** in each watchdog, Settings → Error workflow → Error Alert. Set the timezone, then activate.

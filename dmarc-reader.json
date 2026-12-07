@@ -1,0 +1,394 @@
+{
+  "name": "P7 – DMARC Reader",
+  "nodes": [
+    {
+      "parameters": {
+        "format": "resolved",
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\", [\"SUBJECT\", \"Report domain\"]]"
+        }
+      },
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1530b791-deca-4189-8cb4-1dcf8f5adba6",
+      "name": "Email Trigger (IMAP)"
+    },
+    {
+      "parameters": {
+        "binaryPropertyName": "attachment_0"
+      },
+      "type": "n8n-nodes-base.compression",
+      "typeVersion": 1.2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "dcdd1443-c098-4f29-80eb-f65e9ca2b462",
+      "name": "Compression"
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "type": "n8n-nodes-base.xml",
+      "typeVersion": 1,
+      "position": [
+        672,
+        0
+      ],
+      "id": "e734a55e-a2c9-4fad-a1b3-b700e652bfb6",
+      "name": "XML"
+    },
+    {
+      "parameters": {
+        "operation": "xml",
+        "binaryPropertyName": "file_0",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1.2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "89e6acde-4d74-45fd-b3ef-b1891bc2c1a4",
+      "name": "Extract from File"
+    },
+    {
+      "parameters": {
+        "jsCode": "// XML-to-JSON gives an array when there are several records,\n// but a single object when there's only one. This makes both cases a list.\nconst toArr = x => (x == null ? [] : Array.isArray(x) ? x : [x]);\nconst toISO = s => new Date(Number(s) * 1000).toISOString();\n\nconst out = [];\nfor (const item of $input.all()) {\n  const fb = item.json.feedback;\n  const meta = fb.report_metadata;\n\n  for (const r of toArr(fb.record)) {\n    out.push({\n      json: {\n        report_id:   meta.report_id,\n        reporter:    meta.org_name,\n        date_begin:  toISO(meta.date_range.begin),\n        date_end:    toISO(meta.date_range.end),\n        policy:      fb.policy_published.p,\n        source_ip:   r.row.source_ip,\n        count:       Number(r.row.count),\n        disposition: r.row.policy_evaluated.disposition,\n        dkim_result: r.row.policy_evaluated.dkim,\n        spf_result:  r.row.policy_evaluated.spf,\n        header_from: r.identifiers.header_from\n      }\n    });\n  }\n}\nreturn out;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "id": "b7a36dda-f128-41fd-bad7-03737042c399",
+      "name": "Flatten Record"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "2fba4ddb-151a-46f1-9d41-dd7b1b529659",
+              "leftValue": "={{ $json.dkim_result !== 'pass' && $json.spf_result !== 'pass' }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1328,
+        0
+      ],
+      "id": "573a6dba-3994-40aa-9d0f-e4331193896d",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🚨 DMARC fail: {{ $json.count }} email(s) from {{ $json.source_ip }} reported by {{ $json.reporter }}",
+        "additionalFields": {}
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1552,
+        -96
+      ],
+      "id": "836c175a-2f7c-465b-a0c8-d68bec2d6a72",
+      "name": "Send a text message"
+    },
+    {
+      "parameters": {
+        "operation": "upsert",
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "dmarc_reports",
+          "mode": "list",
+          "cachedResultName": "dmarc_reports"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "source_ip": "={{ $json.source_ip }}",
+            "report_id": "={{ $json.report_id }}",
+            "created_at": "={{ $now }}",
+            "reporter": "={{ $json.reporter }}",
+            "date_begin": "={{ $json.date_begin }}",
+            "date_end": "={{ $json.date_end }}",
+            "policy": "={{ $json.policy }}",
+            "count": "={{ $json.count }}",
+            "disposition": "={{ $json.disposition }}",
+            "dkim_result": "={{ $json.dkim_result }}",
+            "spf_result": "={{ $json.spf_result }}",
+            "header_from": "={{ $json.header_from }}"
+          },
+          "matchingColumns": [
+            "report_id",
+            "source_ip"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "report_id",
+              "displayName": "report_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "reporter",
+              "displayName": "reporter",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "date_begin",
+              "displayName": "date_begin",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "date_end",
+              "displayName": "date_end",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "policy",
+              "displayName": "policy",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "source_ip",
+              "displayName": "source_ip",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "count",
+              "displayName": "count",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "disposition",
+              "displayName": "disposition",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "dkim_result",
+              "displayName": "dkim_result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "spf_result",
+              "displayName": "spf_result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            },
+            {
+              "id": "header_from",
+              "displayName": "header_from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": false,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1104,
+        0
+      ],
+      "id": "24a38983-212d-4e7e-9e6e-a879b61cfefb",
+      "name": "Insert or update rows in a table"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Email Trigger (IMAP)": {
+      "main": [
+        [
+          {
+            "node": "Compression",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compression": {
+      "main": [
+        [
+          {
+            "node": "Extract from File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract from File": {
+      "main": [
+        [
+          {
+            "node": "XML",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "XML": {
+      "main": [
+        [
+          {
+            "node": "Flatten Record",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Flatten Record": {
+      "main": [
+        [
+          {
+            "node": "Insert or update rows in a table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert or update rows in a table": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

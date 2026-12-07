@@ -1,0 +1,314 @@
+{
+  "name": "P7- DNS Watchdog",
+  "nodes": [
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const check = $('Check list').item.json;   // the rule for this record\n\n// Clean up values: remove quotes, trailing dots, upper/lower case differences\nconst norm = s => String(s).replace(/^\"|\"$/g, '').trim().toLowerCase().replace(/\\.$/, '');\n\nlet values = ($json.Answer || []).map(a => norm(a.data));\nif (check.prefix) values = values.filter(v => v.startsWith(check.prefix));\n\nlet status;\nif (values.length === 0) status = 'missing';\nelse if (check.single && values.length > 1) status = 'fail';   // e.g. two SPF records\nelse status = check.expected.every(e => values.some(v => v.includes(norm(e)))) ? 'pass' : 'fail';\n\nreturn {\n  json: {\n    checked_at: new Date().toISOString(),\n    record_type: check.record_type,\n    expected_value: check.expected.join(' + '),\n    found_value: values.join(' | ') || null,\n    status\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        672,
+        0
+      ],
+      "id": "50f9b21e-e321-4672-82b4-1f89347ee39e",
+      "name": "Status: Pass?"
+    },
+    {
+      "parameters": {
+        "url": "https://dns.google/resolve",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.name }}"
+            },
+            {
+              "name": "type",
+              "value": "={{ $json.type }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        448,
+        0
+      ],
+      "id": "8bc865e0-ef00-4120-ad7f-7c744b005af4",
+      "name": "Google DNS Check"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "dns_checks",
+          "mode": "list",
+          "cachedResultName": "dns_checks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "checked_at": "={{ $json.checked_at }}",
+            "record_type (MX, SPF, DKIM, DMARC)": "={{ $json.record_type }}",
+            "expected_value": "={{ $json.expected_value }}",
+            "found_value": "={{ $json.found_value }}",
+            "status (pass, fail, missing)": "={{ $json.status }}",
+            "created_at": "={{ $now }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "record_type (MX, SPF, DKIM, DMARC)",
+              "displayName": "record_type (MX, SPF, DKIM, DMARC)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "expected_value",
+              "displayName": "expected_value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "found_value",
+              "displayName": "found_value",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status (pass, fail, missing)",
+              "displayName": "status (pass, fail, missing)",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        896,
+        0
+      ],
+      "id": "4671855a-e294-40df-8064-dd6573c477ac",
+      "name": "Insert rows in a table"
+    },
+    {
+      "parameters": {
+        "jsCode": "return [\n  { json: { record_type: 'SPF', name: 'rishabhco.in', type: 'TXT', prefix: 'v=spf1', single: true,\n            expected: ['v=spf1 include:secureserver.net -all'] } },\n  { json: { record_type: 'DMARC', name: '_dmarc.rishabhco.in', type: 'TXT', prefix: 'v=dmarc1', single: true,\n            expected: ['v=DMARC1', 'p=none'] } },\n  { json: { record_type: 'DKIM (secureserver1)', name: 'secureserver1._domainkey.rishabhco.in', type: 'CNAME',\n            expected: ['s1.dkim.rishabhco_in.1f6.onsecureserver.net'] } },\n  { json: { record_type: 'DKIM (secureserver2)', name: 'secureserver2._domainkey.rishabhco.in', type: 'CNAME',\n            expected: ['s2.dkim.rishabhco_in.1f6.onsecureserver.net'] } },\n  { json: { record_type: 'MX', name: 'rishabhco.in', type: 'MX',\n            expected: ['smtp.secureserver.net', 'mailstore1.secureserver.net'] } }\n];"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        224,
+        0
+      ],
+      "id": "5e7c1ab2-58f7-47ff-bd6a-06ce6447b558",
+      "name": "Check list"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "ce13e3eb-e70d-4cb7-bdfd-7fce512589cf",
+              "leftValue": "={{ $json['status (pass, fail, missing)'] }}",
+              "rightValue": "pass",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "c5dbc42c-61b1-4927-b379-adea6fdc540e",
+      "name": "Pass or Fail?"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=⚠️ DNS Watchdog: {{ $json['record_type (MX, SPF, DKIM, DMARC)'] }} is {{ $json['status (pass, fail, missing)'] }}\nExpected: {{ $json.expected_value }}\nFound: {{ $json.found_value }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "8d65c9e2-7e82-400d-9ac8-d3a80fe6dfae",
+      "name": "Only Failure Message"
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "1f6588c7-8eb6-4f8b-9274-6083d3d962ce",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Google DNS Check": {
+      "main": [
+        [
+          {
+            "node": "Status: Pass?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status: Pass?": {
+      "main": [
+        [
+          {
+            "node": "Insert rows in a table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check list": {
+      "main": [
+        [
+          {
+            "node": "Google DNS Check",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert rows in a table": {
+      "main": [
+        [
+          {
+            "node": "Pass or Fail?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pass or Fail?": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Only Failure Message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Check list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata"
+  },
+  "nodeGroups": [],
+  "tags": []
+}

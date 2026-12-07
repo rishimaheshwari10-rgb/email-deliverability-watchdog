@@ -1,0 +1,360 @@
+{
+  "name": "P7 – Blacklist Watchdog",
+  "nodes": [
+    {
+      "parameters": {
+        "url": "https://dns.google/resolve",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "name",
+              "value": "={{ $json.query }}"
+            },
+            {
+              "name": "type",
+              "value": "A"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.5,
+      "position": [
+        672,
+        0
+      ],
+      "id": "d3fdcec6-c3e0-48b4-a51c-fdfcd619837a",
+      "name": "HTTP Request"
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const check = $('Blacklist list').item.json;\nconst answers = ($json.Answer || []).filter(a => a.type === 1).map(a => a.data);\n\nlet result;\nif ($json.Status === 3 || answers.length === 0) result = 'clean';          // not found = not listed\nelse if (answers.some(a => a.startsWith('127.255.255.'))) result = 'unknown'; // query refused\nelse if ($json.Status !== 0) result = 'unknown';                           // lookup error\nelse result = 'listed';\n\nif (check.reliable === false && result === 'clean') result = 'unverified';\nreturn {\n  json: {\n    checked_at: new Date().toISOString(),\n    list_name: check.list_name,\n    target: check.target,\n    result,\n    raw_answer: answers.join(', ') || null,\n    alert: (check.alert && result === 'listed') ||\n       (check.list_name.startsWith('TEST') && !check.known_broken && result !== 'listed'),\n  }\n};"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        896,
+        0
+      ],
+      "id": "eb32bfa0-8945-4c6d-8aac-a1871cad26e8",
+      "name": "Code in JavaScript1"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Real sending IPs from DMARC reports in the last 7 days; fall back to the known one\nlet ips = $input.all().map(i => i.json.source_ip).filter(Boolean);\nif (ips.length === 0) ips = ['173.201.192.88'];\n\nconst checks = [];\n\n// IP-based lists: one check per sending IP\nfor (const ip of ips) {\n  const rev = ip.split('.').reverse().join('.');\n  checks.push(\n    { json: { list_name: 'SpamCop',       target: ip, query: `${rev}.bl.spamcop.net`,         alert: true } },\n    { json: { list_name: 'Spamhaus ZEN',  target: ip, query: `${rev}.zen.spamhaus.org`,       alert: true, reliable: false } },\n    { json: { list_name: 'PSBL',          target: ip, query: `${rev}.psbl.surriel.com`,       alert: true } },\n    { json: { list_name: 'UCEPROTECT L3', target: ip, query: `${rev}.dnsbl-3.uceprotect.net`, alert: false } }\n  );\n}\n\n// Domain-based lists and canaries: once per run\nchecks.push(\n  { json: { list_name: 'Spamhaus DBL', target: 'rishabhco.in', query: 'rishabhco.in.dbl.spamhaus.org', alert: true, reliable: false } },\n  { json: { list_name: 'SURBL',        target: 'rishabhco.in', query: 'rishabhco.in.multi.surbl.org',  alert: true } },\n  { json: { list_name: 'TEST Spamhaus ZEN', target: '127.0.0.2',      query: '2.0.0.127.zen.spamhaus.org',     alert: false, known_broken: true } },\n  { json: { list_name: 'TEST SpamCop',      target: '127.0.0.2',      query: '2.0.0.127.bl.spamcop.net',       alert: false } },\n  { json: { list_name: 'TEST Spamhaus DBL', target: 'dbltest.com',    query: 'dbltest.com.dbl.spamhaus.org',   alert: false, known_broken: true } },\n  { json: { list_name: 'TEST PSBL',         target: '127.0.0.2',      query: '2.0.0.127.psbl.surriel.com',     alert: false } },\n  { json: { list_name: 'TEST SURBL',        target: 'test.surbl.org', query: 'test.surbl.org.multi.surbl.org', alert: false } }\n);\n\nreturn checks;"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        448,
+        0
+      ],
+      "id": "d381c9c7-6719-4272-8c90-be94e08d78dc",
+      "name": "Blacklist list"
+    },
+    {
+      "parameters": {
+        "schema": {
+          "__rl": true,
+          "mode": "list",
+          "value": "public"
+        },
+        "table": {
+          "__rl": true,
+          "value": "blacklist_checks",
+          "mode": "list",
+          "cachedResultName": "blacklist_checks"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "created_at": "={{ $now }}",
+            "checked_at": "={{ $json.checked_at }}",
+            "list_name": "={{ $json.list_name }}",
+            "target": "={{ $json.target }}",
+            "result": "={{ $json.result }}",
+            "raw_answer": "={{ $json.raw_answer }}",
+            "alert": "={{ $json.alert }}"
+          },
+          "matchingColumns": [
+            "id"
+          ],
+          "schema": [
+            {
+              "id": "id",
+              "displayName": "id",
+              "required": false,
+              "defaultMatch": true,
+              "display": true,
+              "type": "number",
+              "canBeUsedToMatch": true,
+              "removed": true
+            },
+            {
+              "id": "created_at",
+              "displayName": "created_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "checked_at",
+              "displayName": "checked_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "dateTime",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "list_name",
+              "displayName": "list_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "target",
+              "displayName": "target",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "result",
+              "displayName": "result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "raw_answer",
+              "displayName": "raw_answer",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            },
+            {
+              "id": "alert",
+              "displayName": "alert",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true,
+              "removed": false
+            }
+          ],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        1120,
+        0
+      ],
+      "id": "5bea2308-5056-4e51-919e-1bb8ec2e1a39",
+      "name": "Insert rows in a table"
+    },
+    {
+      "parameters": {
+        "chatId": "YOUR_TELEGRAM_CHAT_ID",
+        "text": "=🚫 Blacklist alert: {{ $json.target }} is listed on {{ $json.list_name }} Answer: {{ $json.raw_answer }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1568,
+        0
+      ],
+      "id": "b7e8abae-55d0-4646-93fc-26fac1994bea",
+      "name": "Send a text message"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "18558092-7c0a-4e2b-baf1-4a0db1558df7",
+              "leftValue": "={{ $json.alert }}",
+              "rightValue": "true",
+              "operator": {
+                "type": "string",
+                "operation": "equals",
+                "name": "filter.operator.equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1344,
+        0
+      ],
+      "id": "5807aede-467b-4d2d-88e4-279801a4e518",
+      "name": "If"
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "select distinct source_ip\nfrom dmarc_reports\nwhere date_begin >= now() - interval '7 days';",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.9,
+      "position": [
+        224,
+        0
+      ],
+      "id": "076b8181-e1b9-453d-a668-ee6aeabd594f",
+      "name": "Postgres (get recent IPs)",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9,
+              "triggerAtMinute": 15
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.4,
+      "position": [
+        0,
+        0
+      ],
+      "id": "968c719e-42b8-4958-9126-2cdbae0e5a9f",
+      "name": "Schedule Trigger"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "HTTP Request": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Blacklist list": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript1": {
+      "main": [
+        [
+          {
+            "node": "Insert rows in a table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert rows in a table": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "Send a text message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "Postgres (get recent IPs)": {
+      "main": [
+        [
+          {
+            "node": "Blacklist list",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Schedule Trigger": {
+      "main": [
+        [
+          {
+            "node": "Postgres (get recent IPs)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true,
+    "timeSavedMode": "fixed",
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Kolkata"
+  },
+  "nodeGroups": [],
+  "tags": []
+}
